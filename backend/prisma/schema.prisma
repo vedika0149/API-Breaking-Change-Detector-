@@ -1,0 +1,235 @@
+// =============================================================================
+// Prisma Schema: API BREAK
+// Database     : PostgreSQL 16+
+// Note         : CHECK constraints, partial/expression unique indexes,
+//                composite foreign keys, DB roles, RLS policies, and
+//                append-only audit triggers are maintained in
+//                prisma/migrations/*/migration.sql.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  projects            Project[]
+  uploadedSpecs       ApiSpec[]
+  reports             Report[]
+  githubInstallations GithubInstallation[]
+  auditLogs           AuditLog[]
+
+  @@map("users")
+}
+
+model Project {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId     String    @map("owner_id") @db.Uuid
+  name        String    @db.VarChar(120)
+  description String?   @db.VarChar(1000)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner              User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  apiSpecs           ApiSpec[]
+  comparisons        Comparison[]
+  githubRepositories GithubRepository[]
+  pullRequestChecks  PullRequestCheck[]
+  auditLogs          AuditLog[]
+
+  @@index([ownerId, createdAt(sort: Desc)], map: "idx_projects_owner_created")
+  @@map("projects")
+}
+
+model ApiSpec {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String    @map("project_id") @db.Uuid
+  versionLabel  String    @map("version_label") @db.VarChar(64)
+  format        String    @db.VarChar(16)
+  specVersion   String    @map("spec_version") @db.VarChar(16)
+  contentSha256 String    @map("content_sha256") @db.Char(64)
+  content       Json      @db.JsonB
+  uploadedBy    String    @map("uploaded_by") @db.Uuid
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploader       User         @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+  oldComparisons Comparison[] @relation("OldSpecComparisons")
+  newComparisons Comparison[] @relation("NewSpecComparisons")
+
+  @@unique([projectId, id], map: "uq_api_specs_project_id_id")
+  @@index([uploadedBy], map: "idx_api_specs_uploaded_by")
+  @@index([projectId, createdAt(sort: Desc)], map: "idx_api_specs_project_created")
+  @@map("api_specs")
+}
+
+model Comparison {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String    @map("project_id") @db.Uuid
+  oldSpecId        String    @map("old_spec_id") @db.Uuid
+  newSpecId        String    @map("new_spec_id") @db.Uuid
+  status           String    @default("pending") @db.VarChar(16)
+  breakingCount    Int       @default(0) @map("breaking_count")
+  nonBreakingCount Int       @default(0) @map("non_breaking_count")
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt       DateTime? @map("finished_at") @db.Timestamptz(6)
+  triggeredBy      String    @default("manual") @map("triggered_by") @db.VarChar(16)
+  errorCode        String?   @map("error_code") @db.VarChar(64)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  oldSpec           ApiSpec            @relation("OldSpecComparisons", fields: [projectId, oldSpecId], references: [projectId, id], onDelete: Restrict)
+  newSpec           ApiSpec            @relation("NewSpecComparisons", fields: [projectId, newSpecId], references: [projectId, id], onDelete: Restrict)
+  changes           Change[]
+  reports           Report[]
+  pullRequestChecks PullRequestCheck[]
+
+  @@unique([projectId, id], map: "uq_comparisons_project_id_id")
+  @@index([oldSpecId], map: "idx_comparisons_old_spec")
+  @@index([newSpecId], map: "idx_comparisons_new_spec")
+  @@index([projectId, createdAt(sort: Desc)], map: "idx_comparisons_project_created")
+  @@index([projectId, status], map: "idx_comparisons_project_status")
+  @@map("comparisons")
+}
+
+model Change {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comparisonId String   @map("comparison_id") @db.Uuid
+  changeType   String   @map("change_type") @db.VarChar(64)
+  severity     String   @db.VarChar(16)
+  isBreaking   Boolean  @map("is_breaking")
+  method       String   @db.VarChar(16)
+  path         String   @db.VarChar(512)
+  location     String   @db.VarChar(64)
+  oldValue     Json?    @map("old_value") @db.JsonB
+  newValue     Json?    @map("new_value") @db.JsonB
+  description  String   @db.VarChar(1000)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  comparison Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+
+  @@index([comparisonId, severity], map: "idx_changes_comparison_severity")
+  @@map("changes")
+}
+
+model Report {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comparisonId String    @map("comparison_id") @db.Uuid
+  format       String    @db.VarChar(16)
+  storageKey   String    @map("storage_key") @db.VarChar(512)
+  createdBy    String    @map("created_by") @db.Uuid
+  expiresAt    DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  comparison Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  creator    User       @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([comparisonId], map: "idx_reports_comparison")
+  @@index([createdBy], map: "idx_reports_created_by")
+  @@index([expiresAt], map: "idx_reports_expires_at")
+  @@map("reports")
+}
+
+model GithubInstallation {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId               String   @map("user_id") @db.Uuid
+  installationId       BigInt   @unique @map("installation_id")
+  accessTokenEncrypted Bytes    @map("access_token_encrypted")
+  webhookSecretRef     String   @map("webhook_secret_ref") @db.VarChar(255)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repositories GithubRepository[]
+
+  @@index([userId], map: "idx_github_installations_user")
+  @@map("github_installations")
+}
+
+model GithubRepository {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  installationId String   @map("installation_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  repoFullName   String   @map("repo_full_name") @db.VarChar(255)
+  baseSpecPath   String   @map("base_spec_path") @db.VarChar(512)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  installation      GithubInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pullRequestChecks PullRequestCheck[]
+
+  @@unique([installationId, repoFullName], map: "uq_github_repos_inst_name")
+  @@unique([projectId, id], map: "uq_github_repos_project_id_id")
+  @@index([installationId], map: "idx_github_repos_installation")
+  @@index([projectId], map: "idx_github_repos_project")
+  @@map("github_repositories")
+}
+
+model PullRequestCheck {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId         String   @map("project_id") @db.Uuid
+  repositoryId      String   @map("repository_id") @db.Uuid
+  prNumber          Int      @map("pr_number")
+  headSha           String   @map("head_sha") @db.Char(40)
+  comparisonId      String   @map("comparison_id") @db.Uuid
+  conclusion        String   @db.VarChar(16)
+  githubCheckRunId  BigInt?  @map("github_check_run_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repository GithubRepository @relation(fields: [projectId, repositoryId], references: [projectId, id], onDelete: Cascade)
+  comparison Comparison       @relation(fields: [projectId, comparisonId], references: [projectId, id], onDelete: Cascade)
+
+  @@unique([repositoryId, prNumber, headSha], map: "uq_pr_checks_repo_pr_sha")
+  @@index([repositoryId], map: "idx_pr_checks_repository")
+  @@index([comparisonId], map: "idx_pr_checks_comparison")
+  @@index([projectId], map: "idx_pr_checks_project")
+  @@map("pull_request_checks")
+}
+
+model WebhookDelivery {
+  deliveryId  String    @id @map("delivery_id") @db.VarChar(128)
+  eventType   String    @map("event_type") @db.VarChar(64)
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@index([eventType, receivedAt], map: "idx_webhook_deliveries_event_time")
+  @@map("webhook_deliveries")
+}
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(64)
+  entityType  String   @map("entity_type") @db.VarChar(64)
+  entityId    String?  @map("entity_id") @db.Uuid
+  projectId   String?  @map("project_id") @db.Uuid
+  metadata    Json     @default("{}") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor   User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId], map: "idx_audit_log_actor")
+  @@index([projectId], map: "idx_audit_log_project")
+  @@index([entityType, entityId], map: "idx_audit_log_entity")
+  @@index([createdAt(sort: Desc)], map: "idx_audit_log_created_at")
+  @@index([eventType, createdAt(sort: Desc)], map: "idx_audit_log_event_created")
+  @@map("audit_log")
+}

@@ -1,0 +1,16 @@
+rules:
+  - id: no-raw-sql-string-concatenation
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$VAR}...`, ...)
+          - pattern: $DB.query("..." + $VAR, ...)
+          - pattern: $DB.query('...' + $VAR, ...)
+          - pattern: $DB.$executeRawUnsafe(...)
+          - pattern: $DB.$queryRawUnsafe(...)
+    message: >
+      Raw SQL string interpolation or unsafe raw query detected.
+      Use parameterized queries ($1, $2) or safe tagged templates instead.
+    languages:
+      - javascript
+      - typescript
+    severity: ERROR
