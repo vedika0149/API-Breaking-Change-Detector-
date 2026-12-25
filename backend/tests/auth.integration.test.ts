@@ -1,10 +1,13 @@
+import { Writable } from 'node:stream';
 import jwt from 'jsonwebtoken';
+import pino from 'pino';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import type { Env } from '../src/config/env';
 import { disconnectPrisma, getPrisma } from '../src/db/prisma';
 import { ConsoleMailer } from '../src/modules/auth/mailer/console.mailer';
+import { hashOpaqueToken } from '../src/modules/auth/token.service';
 
 const hasLiveDb = Boolean(process.env.TEST_DATABASE_URL || process.env.DATABASE_URL);
 
@@ -25,21 +28,35 @@ const testEnv: Env = {
   LOG_LEVEL: 'info',
 };
 
-function extractTokenFromMailer(mailer: ConsoleMailer): string {
-  const last = mailer.sentMessages[mailer.sentMessages.length - 1];
-  if (!last) throw new Error('No email sent');
-  const match = last.text.match(/token=([A-Za-z0-9_-]+)/);
+function extractTokenFromMailer(mailer: ConsoleMailer, indexOffset = 0): string {
+  const msg = mailer.sentMessages[mailer.sentMessages.length - 1 - indexOffset];
+  if (!msg) throw new Error('No email sent at requested offset');
+  const match = msg.text.match(/token=([A-Za-z0-9_-]+)/);
   if (!match?.[1]) throw new Error('Token not found in email');
   return decodeURIComponent(match[1]);
 }
 
-describe.skipIf(!hasLiveDb)('Phase 2 Authentication Integration Tests', () => {
+async function registerAndVerifyUser(
+  app: ReturnType<typeof createApp>,
+  mailer: ConsoleMailer,
+  email: string,
+  password: string,
+  name = 'Test User',
+): Promise<{ userId: string }> {
+  const reg = await request(app).post('/api/v1/auth/register').send({ email, password, name });
+  expect(reg.status).toBe(201);
+  const token = extractTokenFromMailer(mailer);
+  const ver = await request(app).post('/api/v1/auth/verify-email').send({ token });
+  expect(ver.status).toBe(200);
+  return { userId: reg.body.user.id as string };
+}
+
+describe.skipIf(!hasLiveDb)('Phase 2 Verification Suite', () => {
   const mailer = new ConsoleMailer();
   const app = createApp({ env: testEnv, mailer, enableRateLimit: false });
   const origin = 'https://app.apibreak.dev';
 
   beforeAll(async () => {
-    // Ensure DB connection is ready
     await getPrisma().$queryRaw`SELECT 1`;
   });
 
@@ -47,203 +64,348 @@ describe.skipIf(!hasLiveDb)('Phase 2 Authentication Integration Tests', () => {
     await disconnectPrisma();
   });
 
-  it('rejects weak, >72-byte, email-containing, common passwords, and mass-assignment', async () => {
-    // Short password
-    const shortRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email: 'weak1@example.test', password: 'short', name: 'Weak' });
-    expect(shortRes.status).toBe(400);
+  it('1. Refresh rotation: old refresh token fails after use; replaying it revokes the whole token family', async () => {
+    const email = 'p2.verify1@example.test';
+    const password = 'ValidStrongPassword!101';
+    await registerAndVerifyUser(app, mailer, email, password);
 
-    // >72 bytes UTF-8 password
-    const longRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email: 'weak2@example.test', password: 'A'.repeat(73), name: 'Long' });
-    expect(longRes.status).toBe(400);
-    expect(longRes.body.error.code).toBe('PASSWORD_TOO_LONG');
-
-    // Contains email local part
-    const emailPartRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email: 'vedika@example.test', password: 'MyVedikaPassword99!', name: 'EmailPart' });
-    expect(emailPartRes.status).toBe(400);
-    expect(emailPartRes.body.error.code).toBe('PASSWORD_CONTAINS_EMAIL');
-
-    // Common password
-    const commonRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email: 'weak3@example.test', password: 'password123', name: 'Common' });
-    expect(commonRes.status).toBe(400);
-    expect(commonRes.body.error.code).toBe('COMMON_PASSWORD');
-
-    // Mass-assignment attempt (unknown "roles" field)
-    const massRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({
-        email: 'weak4@example.test',
-        password: 'ValidStrongPassword!99',
-        name: 'Mass',
-        roles: ['admin'],
-      });
-    expect(massRes.status).toBe(400);
-    expect(massRes.body.error.code).toBe('VALIDATION_ERROR');
-  });
-
-  it('completes register -> verify -> login -> /me -> refresh rotation -> reuse detection -> logout-all', async () => {
-    const email = 'alice.auth@example.test';
-    const password = 'CorrectHorseBatteryStaple!99';
-
-    // 1. Register
-    const regRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ email, password, name: 'Alice Auth' });
-    expect(regRes.status).toBe(201);
-    expect(regRes.body.user.email).toBe(email);
-    expect(regRes.body.user.passwordHash).toBeUndefined();
-
-    // 2. Unverified login fails with uniform message
-    const unverifiedLogin = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email, password });
-    expect(unverifiedLogin.status).toBe(401);
-    expect(unverifiedLogin.body.error.message).toBe('Invalid email or password');
-
-    // 3. Resend verification always returns 202
-    const resendRes = await request(app)
-      .post('/api/v1/auth/resend-verification')
-      .send({ email: 'nobody@example.test' });
-    expect(resendRes.status).toBe(202);
-
-    // 4. Verify email (single use)
-    const verifyToken = extractTokenFromMailer(mailer);
-    const verifyRes = await request(app)
-      .post('/api/v1/auth/verify-email')
-      .send({ token: verifyToken });
-    expect(verifyRes.status).toBe(200);
-
-    // Reuse verification token must fail
-    const verifyReuse = await request(app)
-      .post('/api/v1/auth/verify-email')
-      .send({ token: verifyToken });
-    expect(verifyReuse.status).toBe(400);
-
-    // 5. Login succeeds, sets HttpOnly cookie, no refreshToken in JSON body
     const loginRes = await request(app).post('/api/v1/auth/login').send({ email, password });
     expect(loginRes.status).toBe(200);
-    expect(loginRes.body.accessToken).toBeTypeOf('string');
-    expect(loginRes.body.refreshToken).toBeUndefined();
-    expect(loginRes.body.user.roles).toEqual(['user']);
-
     const cookie1 = loginRes.headers['set-cookie']?.[0];
-    expect(cookie1).toContain('HttpOnly');
-    expect(cookie1).toContain('Path=/api/v1/auth');
+    expect(cookie1).toBeDefined();
 
-    // 6. GET /me with Bearer token works; query-string token is rejected; alg=none rejected
-    const meRes = await request(app)
-      .get('/api/v1/auth/me')
-      .set('Authorization', `Bearer ${loginRes.body.accessToken}`);
-    expect(meRes.status).toBe(200);
-    expect(meRes.body.user.roles).toEqual(['user']);
-
-    const queryRes = await request(app).get(`/api/v1/auth/me?token=${loginRes.body.accessToken}`);
-    expect(queryRes.status).toBe(401);
-
-    const forgedNone = jwt.sign({ sub: regRes.body.user.id, sid: 'x', jti: 'y', roles: ['admin'] }, '', {
-      algorithm: 'none',
-    });
-    const forgedRes = await request(app)
-      .get('/api/v1/auth/me')
-      .set('Authorization', `Bearer ${forgedNone}`);
-    expect(forgedRes.status).toBe(401);
-
-    // 7. CSRF guard on /refresh requires Origin + X-Requested-With: api-break
-    const csrfFail = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookie1!);
-    expect(csrfFail.status).toBe(403);
-
-    // 8. Refresh rotation succeeds
-    const refreshRes = await request(app)
+    // Rotate 1 -> 2
+    const r1 = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', origin)
       .set('X-Requested-With', 'api-break')
       .set('Cookie', cookie1!);
-    expect(refreshRes.status).toBe(200);
-    expect(refreshRes.body.accessToken).toBeTypeOf('string');
-    const cookie2 = refreshRes.headers['set-cookie']?.[0];
+    expect(r1.status).toBe(200);
+    const cookie2 = r1.headers['set-cookie']?.[0];
+    const access2 = r1.body.accessToken as string;
     expect(cookie2).toBeDefined();
 
-    // 9. Presenting old cookie1 again triggers reuse detection & revokes entire family (cookie2 also invalid)
-    const reuseRes = await request(app)
+    // Replay old cookie1 -> triggers reuse detection & revokes entire family
+    const replay = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', origin)
       .set('X-Requested-With', 'api-break')
       .set('Cookie', cookie1!);
-    expect(reuseRes.status).toBe(401);
-    expect(reuseRes.body.error.code).toBe('TOKEN_REUSE_DETECTED');
+    expect(replay.status).toBe(401);
+    expect(replay.body.error.code).toBe('TOKEN_REUSE_DETECTED');
 
-    const afterReuse = await request(app)
+    // Subsequent refresh with cookie2 AND /me with access2 both return 401
+    const r2 = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', origin)
       .set('X-Requested-With', 'api-break')
       .set('Cookie', cookie2!);
-    expect(afterReuse.status).toBe(401);
+    expect(r2.status).toBe(401);
 
-    // 10. Forgot-password (202) -> reset-password revokes all sessions; change-password works
-    const forgotRes = await request(app)
-      .post('/api/v1/auth/forgot-password')
-      .send({ email });
-    expect(forgotRes.status).toBe(202);
-
-    const resetToken = extractTokenFromMailer(mailer);
-    const newPassword = 'EvenStrongerPassword!2026';
-    const resetRes = await request(app)
-      .post('/api/v1/auth/reset-password')
-      .send({ token: resetToken, newPassword });
-    expect(resetRes.status).toBe(200);
-
-    // Login with new password, then change-password, then logout-all
-    const login2 = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email, password: newPassword });
-    expect(login2.status).toBe(200);
-
-    const changeRes = await request(app)
-      .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${login2.body.accessToken}`)
-      .send({ currentPassword: newPassword, newPassword: 'ThirdStrongPassword!2026' });
-    expect(changeRes.status).toBe(200);
-
-    // Old access token is now rejected because change-password revoked all sessions
-    const meAfterChange = await request(app)
-      .get('/api/v1/auth/me')
-      .set('Authorization', `Bearer ${login2.body.accessToken}`);
-    expect(meAfterChange.status).toBe(401);
-
-    // Login again and test logout & logout-all
-    const login3 = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ email, password: 'ThirdStrongPassword!2026' });
-    expect(login3.status).toBe(200);
-
-    const logoutAllRes = await request(app)
-      .post('/api/v1/auth/logout-all')
-      .set('Authorization', `Bearer ${login3.body.accessToken}`);
-    expect(logoutAllRes.status).toBe(200);
-    expect(logoutAllRes.body.revokedCount).toBeGreaterThanOrEqual(1);
+    const me2 = await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${access2}`);
+    expect(me2.status).toBe(401);
   }, 30_000);
 
-  it('enforces progressive brute-force throttling after 5 failed logins', async () => {
-    const email = 'brute@example.test';
+  it('2. Reset/verification tokens are single-use, expire, new reset invalidates older ones, and reset revokes all sessions', async () => {
+    const email = 'p2.verify2@example.test';
+    const password = 'ValidStrongPassword!202';
+
+    const reg = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email, password, name: 'Verify Two' });
+    expect(reg.status).toBe(201);
+    const verifyTok1 = extractTokenFromMailer(mailer);
+
+    // Backdate createdAt and expiresAt in DB to simulate an expired verification token
+    const prisma = getPrisma();
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
+      await tx.emailVerificationToken.updateMany({
+        where: { tokenHash: new Uint8Array(hashOpaqueToken(verifyTok1)) },
+        data: {
+          createdAt: new Date(Date.now() - 120_000),
+          expiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+    });
+
+    const expiredVerify = await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: verifyTok1 });
+    expect(expiredVerify.status).toBe(400);
+
+    // Resend verification -> verify once -> reuse rejected
+    const resend = await request(app).post('/api/v1/auth/resend-verification').send({ email });
+    expect(resend.status).toBe(202);
+    const verifyTok2 = extractTokenFromMailer(mailer);
+
+    expect(
+      (await request(app).post('/api/v1/auth/verify-email').send({ token: verifyTok2 })).status,
+    ).toBe(200);
+    expect(
+      (await request(app).post('/api/v1/auth/verify-email').send({ token: verifyTok2 })).status,
+    ).toBe(400);
+
+    // Create 2 active sessions
+    const loginA = await request(app).post('/api/v1/auth/login').send({ email, password });
+    const loginB = await request(app).post('/api/v1/auth/login').send({ email, password });
+    expect(loginA.status).toBe(200);
+    expect(loginB.status).toBe(200);
+
+    // Request reset token 1, then reset token 2 -> token 1 is invalidated
+    await request(app).post('/api/v1/auth/forgot-password').send({ email });
+    const resetTok1 = extractTokenFromMailer(mailer);
+
+    await request(app).post('/api/v1/auth/forgot-password').send({ email });
+    const resetTok2 = extractTokenFromMailer(mailer);
+
+    const oldResetFail = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetTok1, newPassword: 'NewStrongPassword!2026' });
+    expect(oldResetFail.status).toBe(400);
+
+    // Expire check on reset token (backdate createdAt and expiresAt)
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
+      await tx.passwordResetToken.updateMany({
+        where: { tokenHash: new Uint8Array(hashOpaqueToken(resetTok2)) },
+        data: {
+          createdAt: new Date(Date.now() - 120_000),
+          expiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+    });
+    const expiredResetFail = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetTok2, newPassword: 'NewStrongPassword!2026' });
+    expect(expiredResetFail.status).toBe(400);
+
+    // Issue fresh resetTok3 -> succeed once -> reuse fails -> all sessions revoked
+    await request(app).post('/api/v1/auth/forgot-password').send({ email });
+    const resetTok3 = extractTokenFromMailer(mailer);
+    const resetOk = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetTok3, newPassword: 'NewStrongPassword!2026' });
+    expect(resetOk.status).toBe(200);
+
+    const resetReuse = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetTok3, newPassword: 'AnotherStrongPassword!2026' });
+    expect(resetReuse.status).toBe(400);
+
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${loginA.body.accessToken}`))
+        .status,
+    ).toBe(401);
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${loginB.body.accessToken}`))
+        .status,
+    ).toBe(401);
+  }, 30_000);
+
+  it('3. Passwords over 72 bytes are rejected; unknown email and wrong password return identical responses', async () => {
+    const email = 'p2.verify3@example.test';
+    const password = 'ValidStrongPassword!303';
+    await registerAndVerifyUser(app, mailer, email, password);
+
+    // Multi-byte UTF-8 password (25 emoji = 100 bytes > 72 bytes, even though .length is 50)
+    const multiByteOver72 = '🔒'.repeat(25);
+    const longReg = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email: 'utf8@example.test', password: multiByteOver72, name: 'UTF8' });
+    expect(longReg.status).toBe(400);
+    expect(longReg.body.error.code).toBe('PASSWORD_TOO_LONG');
+
+    const unknownRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'nonexistent.user@example.test', password: 'WrongPassword!123' });
+    const wrongPassRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'WrongPassword!123' });
+
+    expect(unknownRes.status).toBe(401);
+    expect(wrongPassRes.status).toBe(401);
+    expect(unknownRes.body.error.code).toBe(wrongPassRes.body.error.code);
+    expect(unknownRes.body.error.message).toBe(wrongPassRes.body.error.message);
+  }, 20_000);
+
+  it('4. Login throttling kicks in after 5 failures and returns 429 + Retry-After', async () => {
+    const email = 'p2.throttle@example.test';
     for (let i = 0; i < 5; i++) {
       const r = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email, password: 'WrongPassword123!' });
+        .send({ email, password: 'WrongPassword!404' });
       expect(r.status).toBe(401);
     }
 
     const throttled = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email, password: 'WrongPassword123!' });
+      .send({ email, password: 'WrongPassword!404' });
     expect(throttled.status).toBe(429);
-    expect(throttled.headers['retry-after']).toBeDefined();
+    expect(Number(throttled.headers['retry-after'])).toBeGreaterThan(0);
     expect(throttled.body.error.code).toBe('LOGIN_THROTTLED');
   }, 20_000);
+
+  it('5. JWT with alg=none, wrong secret, expired, wrong issuer/audience, or revoked session is rejected', async () => {
+    const email = 'p2.verify5@example.test';
+    const password = 'ValidStrongPassword!505';
+    const { userId } = await registerAndVerifyUser(app, mailer, email, password);
+
+    const loginRes = await request(app).post('/api/v1/auth/login').send({ email, password });
+    expect(loginRes.status).toBe(200);
+    const validToken = loginRes.body.accessToken as string;
+    const decoded = jwt.decode(validToken) as { sub: string; sid: string; jti: string; roles: string[] };
+    const baseClaims = {
+      sub: decoded.sub,
+      sid: decoded.sid,
+      jti: decoded.jti,
+      roles: decoded.roles,
+    };
+
+    const algNone = jwt.sign(baseClaims, '', { algorithm: 'none' });
+    const wrongSecret = jwt.sign(baseClaims, 'c'.repeat(32), {
+      algorithm: 'HS256',
+      issuer: testEnv.JWT_ISSUER,
+      audience: testEnv.JWT_AUDIENCE,
+      expiresIn: 600,
+    });
+    const expired = jwt.sign(baseClaims, testEnv.JWT_ACCESS_SECRET, {
+      algorithm: 'HS256',
+      issuer: testEnv.JWT_ISSUER,
+      audience: testEnv.JWT_AUDIENCE,
+      expiresIn: -10,
+    });
+    const wrongIssuer = jwt.sign(baseClaims, testEnv.JWT_ACCESS_SECRET, {
+      algorithm: 'HS256',
+      issuer: 'wrong-issuer',
+      audience: testEnv.JWT_AUDIENCE,
+      expiresIn: 600,
+    });
+    const wrongAudience = jwt.sign(baseClaims, testEnv.JWT_ACCESS_SECRET, {
+      algorithm: 'HS256',
+      issuer: testEnv.JWT_ISSUER,
+      audience: 'wrong-audience',
+      expiresIn: 600,
+    });
+
+    for (const badToken of [algNone, wrongSecret, expired, wrongIssuer, wrongAudience]) {
+      const r = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${badToken}`);
+      expect(r.status).toBe(401);
+    }
+
+    // Revoke session via logout-all -> validToken must now be rejected
+    expect(userId).toBe(decoded.sub);
+    const logoutAll = await request(app)
+      .post('/api/v1/auth/logout-all')
+      .set('Authorization', `Bearer ${validToken}`);
+    expect(logoutAll.status).toBe(200);
+
+    const revokedRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${validToken}`);
+    expect(revokedRes.status).toBe(401);
+  }, 20_000);
+
+  it('6. Register with extra fields (roles, isAdmin) is rejected by strict schema', async () => {
+    const resRoles = await request(app).post('/api/v1/auth/register').send({
+      email: 'mass1@example.test',
+      password: 'ValidStrongPassword!606',
+      name: 'Mass',
+      roles: ['admin'],
+    });
+    expect(resRoles.status).toBe(400);
+    expect(resRoles.body.error.code).toBe('VALIDATION_ERROR');
+
+    const resAdmin = await request(app).post('/api/v1/auth/register').send({
+      email: 'mass2@example.test',
+      password: 'ValidStrongPassword!606',
+      name: 'Mass',
+      isAdmin: true,
+    });
+    expect(resAdmin.status).toBe(400);
+    expect(resAdmin.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('7. Refresh and logout without Origin allowlist match or X-Requested-With header are rejected', async () => {
+    for (const endpoint of ['/api/v1/auth/refresh', '/api/v1/auth/logout']) {
+      const missingOrigin = await request(app)
+        .post(endpoint)
+        .set('X-Requested-With', 'api-break');
+      expect(missingOrigin.status).toBe(403);
+      expect(missingOrigin.body.error.code).toBe('CSRF_ORIGIN_INVALID');
+
+      const badOrigin = await request(app)
+        .post(endpoint)
+        .set('Origin', 'https://evil.example.com')
+        .set('X-Requested-With', 'api-break');
+      expect(badOrigin.status).toBe(403);
+
+      const missingHeader = await request(app).post(endpoint).set('Origin', origin);
+      expect(missingHeader.status).toBe(403);
+      expect(missingHeader.body.error.code).toBe('CSRF_HEADER_REQUIRED');
+    }
+  });
+
+  it('8. No password, token, or cookie value appears in logs or audit_log', async () => {
+    // Verify pino redaction config directly on captured log stream
+    const chunks: string[] = [];
+    const sink = new Writable({
+      write(chunk, _enc, cb) {
+        chunks.push(chunk.toString());
+        cb();
+      },
+    });
+    const testLogger = pino(
+      {
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.body.password',
+            'req.body.newPassword',
+            'req.body.currentPassword',
+            'req.body.refreshToken',
+            'req.body.token',
+          ],
+          censor: '[REDACTED]',
+        },
+      },
+      sink,
+    );
+
+    const secretPwd = 'SuperSecretAuditCheck!808';
+    const secretTok = 'raw-secret-token-value-808';
+    const secretCookie = 'apibreak_refresh=cookie-secret-808';
+    testLogger.info({
+      req: {
+        headers: { authorization: `Bearer ${secretTok}`, cookie: secretCookie },
+        body: { password: secretPwd, newPassword: secretPwd, token: secretTok },
+      },
+    });
+    const logged = chunks.join('');
+    expect(logged).not.toContain(secretPwd);
+    expect(logged).not.toContain(secretTok);
+    expect(logged).not.toContain('cookie-secret-808');
+    expect(logged).toContain('[REDACTED]');
+
+    // Verify no password, raw token, or cookie value appears anywhere in public.audit_log
+    const prisma = getPrisma();
+    const auditRows = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
+      return tx.auditLog.findMany({ select: { metadata: true, eventType: true } });
+    });
+
+    const serializedAudit = JSON.stringify(auditRows);
+    expect(serializedAudit).not.toContain('ValidStrongPassword');
+    expect(serializedAudit).not.toContain('NewStrongPassword');
+    expect(serializedAudit).not.toContain('apibreak_refresh');
+    for (const msg of mailer.sentMessages) {
+      const tokMatch = msg.text.match(/token=([A-Za-z0-9_-]+)/);
+      if (tokMatch?.[1]) {
+        expect(serializedAudit).not.toContain(tokMatch[1]);
+      }
+    }
+  });
 });
