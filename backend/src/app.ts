@@ -10,8 +10,10 @@ import { notFoundHandler } from './middleware/notFound';
 import { globalRateLimiter } from './middleware/rateLimit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { applySecurityMiddleware } from './middleware/security';
+import { createAdminRouter } from './modules/admin/admin.routes';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { Mailer } from './modules/auth/mailer/mailer.interface';
+import { createExampleResourceRouter } from './modules/example-resource/exampleResource.routes';
 import { createHealthRouter, type DbHealthChecker } from './modules/health/health.routes';
 
 export interface CreateAppOptions {
@@ -56,6 +58,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
       enableRateLimit: options.enableRateLimit,
     }),
   );
+
+  app.use(
+    '/api/v1/admin',
+    createAdminRouter({
+      enableRateLimit: options.enableRateLimit,
+    }),
+  );
+
+  app.use('/api/v1/example-resources', createExampleResourceRouter());
 
   if (options.specUploadRouter) {
     app.use(options.specUploadRouter);

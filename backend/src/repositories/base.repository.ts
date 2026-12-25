@@ -1,13 +1,15 @@
 import { Prisma } from '@prisma/client';
+import { NotFoundError } from '../lib/errors';
 
 /**
- * Ownership-scoped repository pattern.
+ * Ownership-scoped repository pattern (IDOR protection).
  *
- * Every repository method that reads or mutates user-owned resources MUST
- * accept an explicit `OwnershipScope` (`{ ownerId: string }`) and apply BOTH:
- *   1. PostgreSQL RLS via `withUserRlsContext(scope.ownerId, ...)`
- *   2. Explicit `where: { ownerId: scope.ownerId, ... }` filtering in Prisma
- *      as defense-in-depth so ownership scoping cannot be forgotten.
+ * Every repository method that reads or mutates user-owned resources MUST:
+ *   1. Execute inside `withUserContext(scope.ownerId, ...)` (PostgreSQL RLS).
+ *   2. Require `OwnershipScope` (`{ ownerId: string }`) and include `ownerId`
+ *      in the WHERE clause as defense-in-depth.
+ *   3. Throw `404 NotFoundError` (never `403`) when a resource is missing or
+ *      belongs to another user, so resource existence is never leaked.
  */
 export interface OwnershipScope {
   readonly ownerId: string;
@@ -22,16 +24,11 @@ export abstract class BaseOwnedRepository {
     }
     return scope.ownerId;
   }
-}
 
-/**
- * Example pattern for Phase 2+ domain repositories (no real table queries yet).
- */
-export class ExampleOwnedRepository extends BaseOwnedRepository {
-  async listByOwnerPlaceholder(
-    scope: OwnershipScope,
-  ): Promise<{ ownerId: string; items: never[] }> {
-    const ownerId = this.assertOwnerId(scope);
-    return { ownerId, items: [] };
+  protected requireOwned<T>(record: T | null, resourceName = 'Resource'): T {
+    if (!record) {
+      throw new NotFoundError(`${resourceName} not found`, 'NOT_FOUND');
+    }
+    return record;
   }
 }

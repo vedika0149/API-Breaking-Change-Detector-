@@ -6,6 +6,9 @@ import { getEnv } from '../config/env';
 let poolInstance: Pool | null = null;
 let prismaInstance: PrismaClient | null = null;
 
+const DEFAULT_TX_TIMEOUT_MS = 5_000;
+const DEFAULT_TX_MAX_WAIT_MS = 2_000;
+
 function createPool(): Pool {
   const env = getEnv();
   return new Pool({
@@ -34,32 +37,59 @@ export async function checkDatabaseHealth(): Promise<void> {
 
 export type PrismaTx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
-/**
- * Execute database work inside a transaction with transaction-local
- * PostgreSQL RLS context (`SET LOCAL app.current_user_id`), ensuring
- * ownership isolation even when using connection pooling.
- */
-export async function withUserRlsContext<T>(
-  userId: string,
-  fn: (tx: PrismaTx) => Promise<T>,
-): Promise<T> {
-  const prisma = getPrisma();
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
-    return fn(tx);
-  });
+export interface TransactionContextOptions {
+  timeoutMs?: number;
+  maxWaitMs?: number;
 }
 
 /**
- * Execute unauthenticated auth-flow work (register, login, verify, reset,
- * refresh) inside a transaction with `SET LOCAL app.auth_context = 'public_auth'`.
+ * Execute database work inside a short interactive Prisma transaction with
+ * transaction-local PostgreSQL RLS context (`SELECT set_config('app.current_user_id', $1, true)`).
+ * Because it is transaction-local (`is_local = true`), the setting is cleared
+ * automatically on COMMIT/ROLLBACK and cannot leak across pooled connections.
  */
-export async function withPublicAuthRlsContext<T>(fn: (tx: PrismaTx) => Promise<T>): Promise<T> {
+export async function withUserContext<T>(
+  userId: string,
+  fn: (tx: PrismaTx) => Promise<T>,
+  options: TransactionContextOptions = {},
+): Promise<T> {
   const prisma = getPrisma();
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
-    return fn(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+      return fn(tx);
+    },
+    {
+      timeout: options.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS,
+      maxWait: options.maxWaitMs ?? DEFAULT_TX_MAX_WAIT_MS,
+    },
+  );
+}
+
+/**
+ * Backwards-compatible alias for `withUserContext`.
+ */
+export const withUserRlsContext = withUserContext;
+
+/**
+ * Execute unauthenticated auth-flow work (register, login, verify, reset,
+ * refresh) inside a short transaction with `SET LOCAL app.auth_context = 'public_auth'`.
+ */
+export async function withPublicAuthRlsContext<T>(
+  fn: (tx: PrismaTx) => Promise<T>,
+  options: TransactionContextOptions = {},
+): Promise<T> {
+  const prisma = getPrisma();
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
+      return fn(tx);
+    },
+    {
+      timeout: options.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS,
+      maxWait: options.maxWaitMs ?? DEFAULT_TX_MAX_WAIT_MS,
+    },
+  );
 }
 
 export async function disconnectPrisma(): Promise<void> {

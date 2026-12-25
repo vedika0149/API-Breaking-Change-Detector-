@@ -34,10 +34,13 @@
 | Text length & JSONB size `CHECK` constraints | **Implemented** | `0002_core_schema.sql` |
 | CI check against raw SQL string concatenation | **Implemented** | `.semgrep/sql-injection.yml` |
 | `.env.example` & `.env` gitignored | **Implemented** | `.env.example`, `.gitignore` |
-| `SET LOCAL app.current_user_id` / `app.auth_context` per request transaction | **Needs application code** | Middleware must wrap each request in a transaction and set `SET LOCAL` |
-| Argon2id hashing & SHA-256 token generation | **Needs application code** | Compute in Node.js before writing to DB |
-| Application-layer AEAD encryption for `phone_encrypted` | **Needs application code** | Encrypt with `APP_ENCRYPTION_KEY` (AES-256-GCM) outside DB |
-| Lockout / exponential backoff logic reading `login_attempts` | **Needs application code** | Enforce rate limits & set `users.locked_until` on threshold |
+| `SET LOCAL app.current_user_id` / `app.auth_context` per request transaction | **Implemented** | `withUserContext()` / `withPublicAuthRlsContext()` in `backend/src/db/prisma.ts` |
+| Argon2id / bcrypt (cost >= 12) hashing & SHA-256 token generation | **Implemented** | `bcrypt` cost >= 12 & 32-byte SHA-256 tokens in `backend/src/modules/auth/` |
+| Fail-closed route registry & DB-backed `requireRole` | **Implemented** | `backend/src/lib/routeRegistry.ts`, `backend/src/middleware/requireRole.ts` |
+| IDOR protection (`OwnershipScope` + 404 on cross-owner access) | **Implemented** | `backend/src/repositories/base.repository.ts`, `backend/src/modules/example-resource/` |
+| Admin oversight safeguards (no self-demote/disable, last-admin protection, audit) | **Implemented** | `backend/src/modules/admin/` + `202612260001_phase3_admin_rls` |
+| Lockout / progressive throttling reading `login_attempts` | **Implemented** | `AuthService.login()` + `loginAttempts.repository.ts` (429 + `Retry-After`) |
+| Application-layer AEAD encryption for `access_token_encrypted` | **Needs application code** | Planned for Phase 4+ GitHub integration (`APP_ENCRYPTION_KEY`) |
 | TLS `sslmode=verify-full` & IP allowlist / private VPC | **Needs platform setting** | Configure on Neon / Supabase / AWS RDS |
 | Connection pooler (PgBouncer / Neon pooler / Supabase Supavisor) | **Needs platform setting** | Enable transaction pooling; size ~15–20 connections for 100 users |
 | `pgaudit` extension & log shipping | **Needs platform setting** | Enable `pgaudit` in RDS parameter group / Supabase; if unavailable on Neon free/standard, rely on `app.audit_log` + platform query logs |
