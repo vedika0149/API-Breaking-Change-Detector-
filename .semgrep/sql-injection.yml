@@ -9,7 +9,31 @@ rules:
           - pattern: $DB.$queryRawUnsafe(...)
     message: >
       Raw SQL string interpolation or unsafe raw query detected.
-      Use parameterized queries ($1, $2) or safe tagged templates instead.
+      Use parameterized Prisma queries or tagged $queryRaw templates instead.
+    languages:
+      - javascript
+      - typescript
+    severity: ERROR
+
+  - id: no-dynamic-code-execution
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+    message: Dynamic code execution (eval / new Function) is prohibited.
+    languages:
+      - javascript
+      - typescript
+    severity: ERROR
+
+  - id: no-child-process-execution
+    patterns:
+      - pattern-either:
+          - pattern: require("child_process")
+          - pattern: require("node:child_process")
+          - pattern: import ... from "child_process"
+          - pattern: import ... from "node:child_process"
+    message: child_process usage is prohibited in backend runtime code.
     languages:
       - javascript
       - typescript

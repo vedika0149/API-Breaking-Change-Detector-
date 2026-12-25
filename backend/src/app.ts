@@ -1,0 +1,61 @@
+import express, { type Express, type Router } from 'express';
+import pinoHttp from 'pino-http';
+import { getEnv, type Env } from './config/env';
+import { checkDatabaseHealth } from './db/prisma';
+import { logger } from './lib/logger';
+import { defaultJsonBodyParser } from './middleware/bodyLimits';
+import { errorHandler } from './middleware/errorHandler';
+import { notFoundHandler } from './middleware/notFound';
+import { globalRateLimiter } from './middleware/rateLimit';
+import { requestIdMiddleware } from './middleware/requestId';
+import { applySecurityMiddleware } from './middleware/security';
+import { createHealthRouter, type DbHealthChecker } from './modules/health/health.routes';
+
+export interface CreateAppOptions {
+  env?: Env;
+  checkDb?: DbHealthChecker;
+  specUploadRouter?: Router;
+  extraRouter?: Router;
+  enableRateLimit?: boolean;
+}
+
+export function createApp(options: CreateAppOptions = {}): Express {
+  const env = options.env ?? getEnv();
+  const checkDb = options.checkDb ?? checkDatabaseHealth;
+
+  const app = express();
+
+  app.use(requestIdMiddleware);
+  applySecurityMiddleware(app, {
+    corsOrigins: env.CORS_ORIGINS,
+    trustProxy: env.TRUST_PROXY,
+  });
+
+  app.use(
+    pinoHttp({
+      logger,
+      customProps: (req) => ({ requestId: req.requestId }),
+    }),
+  );
+
+  if (options.enableRateLimit !== false) {
+    app.use(globalRateLimiter);
+  }
+
+  if (options.specUploadRouter) {
+    app.use(options.specUploadRouter);
+  }
+
+  app.use(defaultJsonBodyParser);
+
+  app.use(createHealthRouter(checkDb));
+
+  if (options.extraRouter) {
+    app.use(options.extraRouter);
+  }
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

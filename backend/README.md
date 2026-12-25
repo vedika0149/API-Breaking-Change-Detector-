@@ -1,0 +1,61 @@
+# API BREAK — Backend
+
+Secure Node.js 22 + Express + TypeScript + Prisma ORM backend for **API BREAK**.
+
+---
+
+## 1. Local Setup
+
+```bash
+cd backend
+cp .env.example .env
+# Fill in DATABASE_URL, MIGRATION_DATABASE_URL, CORS_ORIGINS, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET
+
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+npm run dev
+```
+
+---
+
+## 2. Environment Variables
+
+| Variable | Required | Description |
+| :--- | :---: | :--- |
+| `NODE_ENV` | Yes | `development`, `test`, or `production` |
+| `PORT` | No | HTTP listen port (default `4000`) |
+| `DATABASE_URL` | Yes | PostgreSQL connection string (`app_rw` role; TLS enforced in `production`) |
+| `MIGRATION_DATABASE_URL` | Migrations | PostgreSQL connection string (`migration_owner` role) |
+| `CORS_ORIGINS` | Yes | Comma-separated allowlist of `http://` or `https://` origins (`*` prohibited) |
+| `JWT_ACCESS_SECRET` | Yes | Access token signing secret (≥ 32 characters) |
+| `JWT_REFRESH_SECRET` | Yes | Refresh token signing secret (≥ 32 characters, must differ from `JWT_ACCESS_SECRET`) |
+| `TRUST_PROXY` | No | Proxy hop count (default `1` for Render) |
+| `LOG_LEVEL` | No | `fatal`, `error`, `warn`, `info`, `debug`, `trace` (default `info`) |
+
+---
+
+## 3. Commands
+
+| Script | Purpose |
+| :--- | :--- |
+| `npm run dev` | Start dev server with `tsx watch` |
+| `npm run build` | Compile strict TypeScript to `dist/` |
+| `npm start` | Run compiled production server (`node dist/server.js`) |
+| `npm run typecheck` | Run `tsc --noEmit` |
+| `npm run lint` | Run ESLint with `eslint-plugin-security` |
+| `npm test` | Run Vitest + Supertest suite |
+| `npm run prisma:validate` | Validate `prisma/schema.prisma` |
+| `npm run prisma:generate` | Generate Prisma Client |
+| `npm run prisma:deploy` | Apply migrations via `prisma migrate deploy` |
+
+---
+
+## 4. Added Dependencies & Justification
+
+- `pino` / `pino-http`: High-throughput structured JSON logging with built-in secret redaction.
+- `express-rate-limit`: Global and per-route brute-force / DoS rate limiting.
+- `pg` / `@prisma/adapter-pg`: Required by Prisma 7 driver-adapter architecture for PostgreSQL pooling (`max: 10` for ~100 users) and production TLS enforcement.
+- `typescript`, `tsx`, `@types/*`: Strict TypeScript compilation and local dev execution.
+- `vitest`, `supertest`: Fast unit and HTTP integration testing.
+- `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-security`, `prettier`: Static security linting and code formatting.
