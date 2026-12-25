@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
+import { ThrottleError } from '../modules/auth/auth.service';
 
 interface BodyParserError extends Error {
   status?: number;
@@ -36,6 +37,10 @@ export function errorHandler(
       },
     });
     return;
+  }
+
+  if (err instanceof ThrottleError) {
+    res.setHeader('Retry-After', String(err.retryAfterSeconds));
   }
 
   if (err instanceof AppError) {

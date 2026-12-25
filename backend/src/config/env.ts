@@ -3,6 +3,18 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const httpUrlSchema = z
+  .string()
+  .min(1)
+  .refine((val) => {
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Must be a valid http:// or https:// URL');
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']),
@@ -46,13 +58,26 @@ const envSchema = z
     JWT_REFRESH_SECRET: z
       .string()
       .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters (256 bits)'),
+    JWT_ISSUER: z.string().min(1).default('api-break'),
+    JWT_AUDIENCE: z.string().min(1).default('api-break-web'),
+    BCRYPT_COST: z.coerce.number().int().min(12).max(16).default(12),
+    COOKIE_SAMESITE: z.enum(['strict', 'lax']).default('strict'),
+    COOKIE_SECURE: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true')),
+    FRONTEND_URL: httpUrlSchema.default('http://localhost:5173'),
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   })
   .refine((data) => data.JWT_ACCESS_SECRET !== data.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct',
     path: ['JWT_REFRESH_SECRET'],
-  });
+  })
+  .transform((data) => ({
+    ...data,
+    COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 

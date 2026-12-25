@@ -32,6 +32,8 @@ export async function checkDatabaseHealth(): Promise<void> {
   await prisma.$queryRaw`SELECT 1`;
 }
 
+export type PrismaTx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
+
 /**
  * Execute database work inside a transaction with transaction-local
  * PostgreSQL RLS context (`SET LOCAL app.current_user_id`), ensuring
@@ -39,11 +41,23 @@ export async function checkDatabaseHealth(): Promise<void> {
  */
 export async function withUserRlsContext<T>(
   userId: string,
-  fn: (tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0]) => Promise<T>,
+  fn: (tx: PrismaTx) => Promise<T>,
 ): Promise<T> {
   const prisma = getPrisma();
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+    return fn(tx);
+  });
+}
+
+/**
+ * Execute unauthenticated auth-flow work (register, login, verify, reset,
+ * refresh) inside a transaction with `SET LOCAL app.auth_context = 'public_auth'`.
+ */
+export async function withPublicAuthRlsContext<T>(fn: (tx: PrismaTx) => Promise<T>): Promise<T> {
+  const prisma = getPrisma();
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
     return fn(tx);
   });
 }

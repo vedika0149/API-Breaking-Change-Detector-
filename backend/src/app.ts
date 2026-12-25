@@ -1,3 +1,4 @@
+import cookieParser from 'cookie-parser';
 import express, { type Express, type Router } from 'express';
 import pinoHttp from 'pino-http';
 import { getEnv, type Env } from './config/env';
@@ -9,11 +10,14 @@ import { notFoundHandler } from './middleware/notFound';
 import { globalRateLimiter } from './middleware/rateLimit';
 import { requestIdMiddleware } from './middleware/requestId';
 import { applySecurityMiddleware } from './middleware/security';
+import { createAuthRouter } from './modules/auth/auth.routes';
+import type { Mailer } from './modules/auth/mailer/mailer.interface';
 import { createHealthRouter, type DbHealthChecker } from './modules/health/health.routes';
 
 export interface CreateAppOptions {
   env?: Env;
   checkDb?: DbHealthChecker;
+  mailer?: Mailer;
   specUploadRouter?: Router;
   extraRouter?: Router;
   enableRateLimit?: boolean;
@@ -38,9 +42,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
 
+  app.use(cookieParser());
+
   if (options.enableRateLimit !== false) {
     app.use(globalRateLimiter);
   }
+
+  app.use(
+    '/api/v1/auth',
+    createAuthRouter({
+      env,
+      mailer: options.mailer,
+      enableRateLimit: options.enableRateLimit,
+    }),
+  );
 
   if (options.specUploadRouter) {
     app.use(options.specUploadRouter);

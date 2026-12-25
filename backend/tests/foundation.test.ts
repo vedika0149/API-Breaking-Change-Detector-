@@ -12,6 +12,12 @@ const validEnv: Env = {
   CORS_ORIGINS: ['https://app.apibreak.dev', 'http://localhost:5173'],
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  JWT_ISSUER: 'api-break',
+  JWT_AUDIENCE: 'api-break-web',
+  BCRYPT_COST: 12,
+  COOKIE_SAMESITE: 'strict',
+  COOKIE_SECURE: true,
+  FRONTEND_URL: 'https://app.apibreak.dev',
   TRUST_PROXY: 1,
   LOG_LEVEL: 'info',
 };
