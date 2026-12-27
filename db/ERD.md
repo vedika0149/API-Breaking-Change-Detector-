@@ -152,6 +152,7 @@ erDiagram
 
 ## Key Design Decisions
 
+0. **PostgreSQL Version Parity:** Development, CI, and production standardize on **PostgreSQL 19** (`19.x`).
 1. **Cross-Project Isolation via Composite Foreign Keys:**
    - `api_specs` exposes `UNIQUE (project_id, id)`. `comparisons` uses composite FKs `(project_id, old_spec_id)` and `(project_id, new_spec_id)` referencing `api_specs(project_id, id)`, making cross-project comparisons impossible at the database level.
    - Similarly, `github_repositories` and `comparisons` expose `UNIQUE (project_id, id)`, and `pull_request_checks` carries `project_id` with composite FKs to both, guaranteeing a PR check's comparison belongs to the repository's configured project.

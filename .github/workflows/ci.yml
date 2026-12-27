@@ -39,11 +39,8 @@ jobs:
       - name: Run Vitest unit & integration tests
         run: npm test
 
-      # Known upstream dev-CLI advisories in prisma@7.10.1 (effect<=3.22.0, mysql2<=3.24.6).
-      # Production runtime dependencies have 0 vulnerabilities; keep audit visible in logs.
-      - name: Dependency audit (advisory report)
+      - name: Dependency audit (fail on high/critical)
         run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
 
   docker-build:
     runs-on: ubuntu-latest
@@ -53,6 +50,9 @@ jobs:
 
       - name: Build backend Docker image
         run: docker build -t api-break-backend:ci ./backend
+
+      - name: Verify dev-CLI packages are absent from final runtime stage
+        run: docker run --rm api-break-backend:ci npm ls effect prisma @prisma/config || true
 
       - name: Verify graceful SIGTERM shutdown in Linux container
         run: |

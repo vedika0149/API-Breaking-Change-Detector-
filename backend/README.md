@@ -54,6 +54,14 @@ npm run dev
 | `npm run prisma:generate` | Generate Prisma Client |
 | `npm run prisma:deploy` | Apply migrations via `prisma migrate deploy` |
 
+### Render Deployment Build Command
+
+Because `prisma` CLI is in `devDependencies` (keeping the production `Dockerfile` runner stage free of dev-CLI tools via `npm ci --omit=dev`), configure Render's build command to install dev dependencies for migration generation/deployment:
+
+```bash
+npm ci --include=dev && npx prisma generate && npx prisma migrate deploy && npm run build
+```
+
 ---
 
 ## 4. Added Dependencies & Justification

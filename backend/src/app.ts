@@ -15,6 +15,8 @@ import { createAuthRouter } from './modules/auth/auth.routes';
 import type { Mailer } from './modules/auth/mailer/mailer.interface';
 import { createExampleResourceRouter } from './modules/example-resource/exampleResource.routes';
 import { createHealthRouter, type DbHealthChecker } from './modules/health/health.routes';
+import { createProjectsRouter } from './modules/projects/projects.routes';
+import type { WorkerParseOptions } from './modules/specs/parser/specParser.service';
 
 export interface CreateAppOptions {
   env?: Env;
@@ -22,6 +24,7 @@ export interface CreateAppOptions {
   mailer?: Mailer;
   extraRouter?: Router;
   enableRateLimit?: boolean;
+  parserOptions?: WorkerParseOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -62,6 +65,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
     '/api/v1/admin',
     createAdminRouter({
       enableRateLimit: options.enableRateLimit,
+    }),
+  );
+
+  app.use(
+    '/api/v1/projects',
+    createProjectsRouter({
+      env,
+      enableRateLimit: options.enableRateLimit,
+      parserOptions: options.parserOptions,
     }),
   );
 

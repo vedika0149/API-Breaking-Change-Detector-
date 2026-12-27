@@ -40,7 +40,11 @@
 | IDOR protection (`OwnershipScope` + 404 on cross-owner access) | **Implemented** | `backend/src/repositories/base.repository.ts`, `backend/src/modules/example-resource/` |
 | Admin oversight safeguards (no self-demote/disable, last-admin protection, audit) | **Implemented** | `backend/src/modules/admin/` + `202612260001_phase3_admin_rls` |
 | Lockout / progressive throttling reading `login_attempts` | **Implemented** | `AuthService.login()` + `loginAttempts.repository.ts` (429 + `Retry-After`) |
-| Application-layer AEAD encryption for `access_token_encrypted` | **Needs application code** | Planned for Phase 4+ GitHub integration (`APP_ENCRYPTION_KEY`) |
+| Hardened worker-thread OpenAPI/YAML parser (AST bounds, no external `$ref`) | **Implemented** | `backend/src/modules/specs/parser/` (`yaml` core schema, `resourceLimits`, 5s timeout) |
+| OpenAPI 3.1 structural validation (`oas31.schema.json` + Ajv) | **Implemented (custom subset)** | Validates top-level `openapi` (`3.1.x`), `info`, `paths`/`webhooks`/`components`, `pathItem` operations, `servers`, `tags`, `externalDocs`. **Does NOT** validate deep JSON Schema 2020-12 keywords inside `components.schemas`, `responses`, `parameters`, `requestBody`, `callbacks`, `links`, `discriminator`, `xml`, or `securitySchemes`. The Phase 5 comparison engine MUST inspect sub-objects defensively. |
+| Multipart-only spec upload (5 MB, per-user 20/hr rate limit, no disk write) | **Implemented** | `backend/src/modules/specs/specs.routes.ts` (`multer` memoryStorage) |
+| Frontend plain-text rendering of untrusted spec descriptions (XSS prevention) | **Needs application code** | Frontend MUST render OpenAPI `description` / `summary` fields as plain text (never `dangerouslySetInnerHTML`) |
+| Application-layer AEAD encryption for `access_token_encrypted` | **Needs application code** | Planned for Phase 5+ GitHub integration (`APP_ENCRYPTION_KEY`) |
 | TLS `sslmode=verify-full` & IP allowlist / private VPC | **Needs platform setting** | Configure on Neon / Supabase / AWS RDS |
 | Connection pooler (PgBouncer / Neon pooler / Supabase Supavisor) | **Needs platform setting** | Enable transaction pooling; size ~15–20 connections for 100 users |
 | `pgaudit` extension & log shipping | **Needs platform setting** | Enable `pgaudit` in RDS parameter group / Supabase; if unavailable on Neon free/standard, rely on `app.audit_log` + platform query logs |

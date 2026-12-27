@@ -249,6 +249,37 @@ BEGIN
     RESET ROLE;
 
     RAISE NOTICE 'PASS [19]: Unauthorized RLS and role operations blocked.';
+
+    -- 20. Soft-deleted project/spec cannot be un-deleted by owner (0 rows) and invisible to other users
+    SET LOCAL ROLE app_rw;
+    PERFORM set_config('app.current_user_id', v_u1::text, true);
+    UPDATE public.api_specs SET deleted_at = now() WHERE id = v_s1_old;
+    UPDATE public.projects  SET deleted_at = now() WHERE id = v_p1;
+
+    UPDATE public.projects SET deleted_at = NULL WHERE id = v_p1;
+    GET DIAGNOSTICS v_cnt = ROW_COUNT;
+    IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'FAIL [20a]: Owner un-deleted soft-deleted project (% rows)', v_cnt;
+    END IF;
+
+    UPDATE public.api_specs SET deleted_at = NULL WHERE id = v_s1_old;
+    GET DIAGNOSTICS v_cnt = ROW_COUNT;
+    IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'FAIL [20b]: Owner un-deleted soft-deleted api_spec (% rows)', v_cnt;
+    END IF;
+
+    PERFORM set_config('app.current_user_id', v_u2::text, true);
+    SELECT count(*) INTO v_cnt FROM public.projects WHERE id = v_p1;
+    IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'FAIL [20c]: Other user saw soft-deleted project';
+    END IF;
+    SELECT count(*) INTO v_cnt FROM public.api_specs WHERE id = v_s1_old;
+    IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'FAIL [20d]: Other user saw soft-deleted api_spec';
+    END IF;
+    RESET ROLE;
+
+    RAISE NOTICE 'PASS [20]: Soft-deleted project/spec cannot be un-deleted and is hidden from other users.';
 END
 $$;
 

@@ -132,4 +132,18 @@ describe('Phase 1 Foundation Acceptance Tests', () => {
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
+
+  it('9. Normal route accepts a valid JSON body under the 1 MB default limit', async () => {
+    const extraRouter = Router();
+    extraRouter.post('/echo', (req, res) => {
+      res.status(200).json({ length: (req.body as { data: string }).data.length });
+    });
+
+    const app = createApp({ env: validEnv, checkDb: async () => {}, extraRouter });
+    const halfMbPayload = { data: 'x'.repeat(512 * 1024) };
+
+    const res = await request(app).post('/echo').send(halfMbPayload);
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBe(512 * 1024);
+  });
 });

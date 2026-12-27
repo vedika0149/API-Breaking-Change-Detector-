@@ -67,6 +67,8 @@ const envSchema = z
       .optional()
       .transform((v) => (v === undefined ? undefined : v === 'true')),
     FRONTEND_URL: httpUrlSchema.default('http://localhost:5173'),
+    MAX_PROJECTS_PER_USER: z.coerce.number().int().min(1).max(1000).default(20),
+    MAX_SPECS_PER_PROJECT: z.coerce.number().int().min(1).max(1000).default(50),
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   })
