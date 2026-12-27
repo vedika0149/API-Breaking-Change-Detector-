@@ -48,7 +48,26 @@
 
 ---
 
-## 3. How to Verify
+## 3. `public_auth` RLS Policy Scope
+
+`withPublicAuthRlsContext()` sets `SET LOCAL app.auth_context = 'public_auth'` and is restricted by ESLint (`no-restricted-imports`) to `backend/src/modules/auth/` only. Under `app.auth_context = 'public_auth'`, PostgreSQL RLS permits **only** the following tables and operations:
+
+| Table | Allowed Operations under `public_auth` | Purpose |
+| :--- | :--- | :--- |
+| `public.users` | `SELECT`, `INSERT`, `UPDATE` | Registration, login lookup, email verification, password reset |
+| `public.roles` | `SELECT` | Default `user` role lookup on registration |
+| `public.user_roles` | `SELECT`, `INSERT` | Assigning default `user` role on registration |
+| `public.sessions` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Login, refresh rotation, reuse detection, logout, 30-day cleanup |
+| `public.password_reset_tokens` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Forgot/reset password & 30-day cleanup |
+| `public.email_verification_tokens` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Registration/verify/resend & 30-day cleanup |
+| `public.login_attempts` | `SELECT`, `INSERT` | Brute-force throttling & attempt logging |
+| `public.audit_log` | `INSERT` (append-only) | Auth event auditing |
+
+All domain tables (`projects`, `api_specs`, `comparisons`, `changes`, `reports`, `github_installations`, `github_repositories`, `pull_request_checks`) have **no** `public_auth` policies and return 0 rows / reject mutations under `public_auth`.
+
+---
+
+## 4. How to Verify
 
 1. **Run the automated security test suite** against a seeded dev/CI database:
    ```bash

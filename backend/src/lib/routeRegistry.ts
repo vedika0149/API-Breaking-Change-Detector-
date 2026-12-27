@@ -35,6 +35,7 @@ export const PUBLIC_ROUTE_ALLOWLIST: ReadonlyArray<{ method: string; path: strin
 ];
 
 const KNOWN_MOUNT_PREFIXES = [
+  '/api/v1/projects',
   '/api/v1/auth',
   '/api/v1/admin',
   '/api/v1/example-resources',
@@ -50,14 +51,22 @@ function extractMountPrefix(layer: RouterLayer): string {
   ).matchers;
   const matcher = matchers?.[0];
   if (typeof matcher === 'function') {
+    // Root-mounted router (e.g., healthRouter mounted via app.use(router))
+    const rootMatch = matcher('/');
+    if (rootMatch && rootMatch.path === '/') {
+      return '';
+    }
     for (const candidate of KNOWN_MOUNT_PREFIXES) {
       const matched = matcher(candidate);
       if (matched && matched.path === candidate) {
         return candidate;
       }
     }
+    throw new Error(
+      'Unknown router mount prefix detected in routeRegistry; register it in KNOWN_MOUNT_PREFIXES',
+    );
   }
-  return '';
+  throw new Error('Unable to determine router mount prefix in routeRegistry');
 }
 
 function collectRoutes(

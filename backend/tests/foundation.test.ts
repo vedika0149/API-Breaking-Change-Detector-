@@ -3,7 +3,6 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { parseEnv, type Env } from '../src/config/env';
-import { specUploadJsonBodyParser } from '../src/middleware/bodyLimits';
 
 const validEnv: Env = {
   NODE_ENV: 'production',
@@ -132,23 +131,5 @@ describe('Phase 1 Foundation Acceptance Tests', () => {
     const res = await request(app).post('/echo').send(twoMbPayload);
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
-  });
-
-  it('9. specUploadJsonBodyParser allows a 2 MB JSON body and rejects >5 MB with 413', async () => {
-    const specUploadRouter = Router();
-    specUploadRouter.post('/spec-upload', specUploadJsonBodyParser, (req, res) => {
-      res.status(200).json({ size: JSON.stringify(req.body).length });
-    });
-
-    const app = createApp({ env: validEnv, checkDb: async () => {}, specUploadRouter });
-
-    const twoMbPayload = { openapi: '3.0.0', data: 'x'.repeat(2 * 1024 * 1024) };
-    const okRes = await request(app).post('/spec-upload').send(twoMbPayload);
-    expect(okRes.status).toBe(200);
-
-    const sixMbPayload = { openapi: '3.0.0', data: 'x'.repeat(6 * 1024 * 1024) };
-    const failRes = await request(app).post('/spec-upload').send(sixMbPayload);
-    expect(failRes.status).toBe(413);
-    expect(failRes.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 });

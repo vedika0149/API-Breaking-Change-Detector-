@@ -4,7 +4,12 @@ Secure Node.js 22 + Express + TypeScript + Prisma ORM backend for **API BREAK**.
 
 ---
 
-## 1. Local Setup
+## 1. Runtime & Database Requirements
+
+- **Node.js:** `22.x`
+- **PostgreSQL:** **Major version `19`** (`19.x`) in development, CI, and production (must match across all environments).
+
+### Local Setup
 
 ```bash
 cd backend

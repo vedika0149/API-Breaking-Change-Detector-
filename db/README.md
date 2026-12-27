@@ -1,8 +1,9 @@
 # Database Setup, Prisma Migrate & Operations
 
-## 1. Canonical Migration System
+## 1. PostgreSQL Version & Canonical Migration System
 
-**Canonical Location:** `backend/prisma/migrations/` (managed via **Prisma Migrate** with `prisma@7.10.1` and `@prisma/client@7.10.1`).
+- **PostgreSQL Major Version:** **PostgreSQL 19** (`19.x`, verified locally on `19.0`). Development, CI, and production MUST run the same PostgreSQL major version (`19.x`) to prevent planner, `pg_dump`/`pg_restore`, or SQL syntax drift.
+- **Canonical Migration Location:** `backend/prisma/migrations/` (managed via **Prisma Migrate** with `prisma@7.10.1` and `@prisma/client@7.10.1`).
 
 Configuration is loaded from `backend/prisma.config.js`, which reads `MIGRATION_DATABASE_URL` (or `DATABASE_URL`) from environment variables.
 

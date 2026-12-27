@@ -63,4 +63,22 @@ describe.skipIf(!hasLiveDb)('PostgreSQL RLS & withUserRlsContext() Integration',
     const unauthProjects = await prisma.project.findMany();
     expect(unauthProjects).toHaveLength(0);
   });
+
+  it('public_auth context cannot read projects/api_specs or update projects', async () => {
+    const prisma = getPrisma();
+    const res = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'public_auth', true)`;
+      const projects = await tx.project.findMany();
+      const specs = await tx.apiSpec.findMany();
+      const updated = await tx.project.updateMany({
+        where: { id: proj1Id },
+        data: { name: 'PublicAuthTampered' },
+      });
+      return { projects, specs, updatedCount: updated.count };
+    });
+
+    expect(res.projects).toHaveLength(0);
+    expect(res.specs).toHaveLength(0);
+    expect(res.updatedCount).toBe(0);
+  });
 });

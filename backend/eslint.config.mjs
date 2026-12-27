@@ -26,6 +26,16 @@ export default tseslint.config(
               name: 'node:child_process',
               message: 'node:child_process is prohibited in backend runtime code.',
             },
+            {
+              name: '../db/prisma',
+              importNames: ['withPublicAuthRlsContext'],
+              message: 'withPublicAuthRlsContext is restricted to src/modules/auth only.',
+            },
+            {
+              name: '../../db/prisma',
+              importNames: ['withPublicAuthRlsContext'],
+              message: 'withPublicAuthRlsContext is restricted to src/modules/auth only.',
+            },
           ],
         },
       ],
@@ -41,6 +51,26 @@ export default tseslint.config(
         },
       ],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['src/modules/auth/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'child_process',
+              message: 'child_process is prohibited in backend runtime code.',
+            },
+            {
+              name: 'node:child_process',
+              message: 'node:child_process is prohibited in backend runtime code.',
+            },
+          ],
+        },
+      ],
     },
   },
 );

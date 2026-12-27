@@ -167,6 +167,19 @@ describe.skipIf(!hasLiveDb)('Phase 3 Authorization, Ownership & Admin API Tests'
     expect(() => assertAllRoutesProtected(unsafeApp)).toThrowError(
       /unprotected routes detected: GET \/api\/v1\/secret-leak/,
     );
+
+    const unknownPrefixApp = express();
+    const unknownRouter = Router();
+    unknownRouter.get('/ping', (_req, res) => res.json({ ok: true }));
+    unknownPrefixApp.use('/api/v1/unknown-prefix', unknownRouter);
+
+    expect(() => assertAllRoutesProtected(unknownPrefixApp)).toThrowError(
+      /Unknown router mount prefix/,
+    );
+
+    const prodApp = createApp({ env: { ...testEnv, NODE_ENV: 'production' }, enableRateLimit: false });
+    const prodRoutes = assertAllRoutesProtected(prodApp);
+    expect(prodRoutes.some((r) => r.path.startsWith('/api/v1/example-resources'))).toBe(false);
   });
 
   it('3. Unauthenticated requests to every protected route return 401', async () => {

@@ -20,7 +20,6 @@ export interface CreateAppOptions {
   env?: Env;
   checkDb?: DbHealthChecker;
   mailer?: Mailer;
-  specUploadRouter?: Router;
   extraRouter?: Router;
   enableRateLimit?: boolean;
 }
@@ -66,10 +65,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
 
-  app.use('/api/v1/example-resources', createExampleResourceRouter());
-
-  if (options.specUploadRouter) {
-    app.use(options.specUploadRouter);
+  if (env.NODE_ENV === 'test') {
+    app.use('/api/v1/example-resources', createExampleResourceRouter());
   }
 
   app.use(defaultJsonBodyParser);
