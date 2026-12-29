@@ -42,9 +42,17 @@ erDiagram
         uuid project_id FK "-> projects.id; UQ(project_id, id)"
         uuid old_spec_id FK "Composite FK (project_id, old_spec_id) -> api_specs"
         uuid new_spec_id FK "Composite FK (project_id, new_spec_id) -> api_specs; <> old_spec_id"
+        uuid created_by FK "Nullable -> users.id ON DELETE SET NULL"
         varchar status "CHECK IN ('pending','running','completed','failed')"
+        int attempts "CHECK >= 0"
+        timestamptz locked_at "Worker lease timestamp"
+        boolean truncated "True if changes exceeded cap"
         int breaking_count "CHECK >= 0"
         int non_breaking_count "CHECK >= 0"
+        int critical_count "CHECK >= 0"
+        int major_count "CHECK >= 0"
+        int minor_count "CHECK >= 0"
+        int info_count "CHECK >= 0"
         timestamptz started_at
         timestamptz finished_at
         varchar triggered_by "CHECK IN ('manual','github_pr')"
@@ -61,7 +69,7 @@ erDiagram
         boolean is_breaking
         varchar method
         varchar path
-        varchar location
+        varchar location "Dotted pointer <= 512 chars"
         jsonb old_value
         jsonb new_value
         varchar description "<= 1000 chars"

@@ -2,13 +2,16 @@ import { createApp } from './app';
 import { getEnv } from './config/env';
 import { disconnectPrisma } from './db/prisma';
 import { logger } from './lib/logger';
+import { ComparisonJobWorker } from './modules/comparison/worker/comparisonJob.service';
 
 function startServer(): void {
   const env = getEnv();
   const app = createApp({ env });
+  const comparisonWorker = new ComparisonJobWorker(env);
 
   const server = app.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, 'API BREAK backend listening');
+    comparisonWorker.start();
   });
 
   let shuttingDown = false;
@@ -24,6 +27,7 @@ function startServer(): void {
         process.exit(1);
       }
       try {
+        await comparisonWorker.stop();
         await disconnectPrisma();
         logger.info('Prisma disconnected cleanly');
         process.exit(0);

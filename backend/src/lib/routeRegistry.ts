@@ -67,6 +67,14 @@ function extractMountPrefix(layer: RouterLayer): string {
     if (specsSubMatch && specsSubMatch.path === '/00000000-0000-0000-0000-000000000000/specs') {
       return '/:projectId/specs';
     }
+    // Parameterized sub-router mounted at /:projectId/comparisons
+    const comparisonsSubMatch = matcher('/00000000-0000-0000-0000-000000000000/comparisons');
+    if (
+      comparisonsSubMatch &&
+      comparisonsSubMatch.path === '/00000000-0000-0000-0000-000000000000/comparisons'
+    ) {
+      return '/:projectId/comparisons';
+    }
     throw new Error(
       'Unknown router mount prefix detected in routeRegistry; register it in KNOWN_MOUNT_PREFIXES',
     );

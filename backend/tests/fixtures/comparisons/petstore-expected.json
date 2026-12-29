@@ -1,0 +1,84 @@
+{
+  "changes": [
+    {
+      "changeType": "title_version_changed",
+      "severity": "info",
+      "isBreaking": false,
+      "method": "ALL",
+      "path": "/",
+      "location": "info",
+      "oldValue": {
+        "title": "Petstore",
+        "version": "1.0.0"
+      },
+      "newValue": {
+        "title": "Petstore",
+        "version": "2.0.0"
+      },
+      "description": "API title or version metadata changed."
+    },
+    {
+      "changeType": "server_changed",
+      "severity": "info",
+      "isBreaking": false,
+      "method": "ALL",
+      "path": "/",
+      "location": "servers",
+      "oldValue": [
+        "api.petstore.local/v1"
+      ],
+      "newValue": [
+        "api.petstore.local/v2"
+      ],
+      "description": "API server URLs changed."
+    },
+    {
+      "changeType": "request_param_added_optional",
+      "severity": "minor",
+      "isBreaking": false,
+      "method": "GET",
+      "path": "/pets",
+      "location": "request.param.query.limit",
+      "oldValue": null,
+      "newValue": {
+        "in": "query",
+        "name": "limit",
+        "required": false
+      },
+      "description": "Optional query parameter \"limit\" added."
+    },
+    {
+      "changeType": "response_property_removed",
+      "severity": "critical",
+      "isBreaking": true,
+      "method": "GET",
+      "path": "/pets",
+      "location": "response.200.content.application/json.properties.name",
+      "oldValue": {
+        "required": true
+      },
+      "newValue": null,
+      "description": "Response property \"name\" removed."
+    },
+    {
+      "changeType": "response_property_added",
+      "severity": "minor",
+      "isBreaking": false,
+      "method": "GET",
+      "path": "/pets",
+      "location": "response.200.content.application/json.properties.tag",
+      "oldValue": null,
+      "newValue": {
+        "required": false
+      },
+      "description": "New response property \"tag\" added."
+    }
+  ],
+  "truncated": false,
+  "breakingCount": 1,
+  "nonBreakingCount": 4,
+  "criticalCount": 1,
+  "majorCount": 0,
+  "minorCount": 2,
+  "infoCount": 2
+}

@@ -1,0 +1,26 @@
+{
+  "changes": [
+    {
+      "changeType": "request_property_became_required",
+      "severity": "major",
+      "isBreaking": true,
+      "method": "POST",
+      "path": "/users",
+      "location": "request.body.application/json.properties.email",
+      "oldValue": {
+        "required": false
+      },
+      "newValue": {
+        "required": true
+      },
+      "description": "Request property \"email\" became required."
+    }
+  ],
+  "truncated": false,
+  "breakingCount": 1,
+  "nonBreakingCount": 0,
+  "criticalCount": 0,
+  "majorCount": 1,
+  "minorCount": 0,
+  "infoCount": 0
+}

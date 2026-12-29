@@ -33,6 +33,7 @@ model User {
   loginAttempts           LoginAttempt[]
   projects                Project[]
   uploadedSpecs           ApiSpec[]
+  createdComparisons      Comparison[]
   reports                 Report[]
   githubInstallations     GithubInstallation[]
   auditLogs               AuditLog[]
@@ -188,9 +189,17 @@ model Comparison {
   projectId        String    @map("project_id") @db.Uuid
   oldSpecId        String    @map("old_spec_id") @db.Uuid
   newSpecId        String    @map("new_spec_id") @db.Uuid
+  createdBy        String?   @map("created_by") @db.Uuid
   status           String    @default("pending") @db.VarChar(16)
+  attempts         Int       @default(0)
+  lockedAt         DateTime? @map("locked_at") @db.Timestamptz(6)
+  truncated        Boolean   @default(false)
   breakingCount    Int       @default(0) @map("breaking_count")
   nonBreakingCount Int       @default(0) @map("non_breaking_count")
+  criticalCount    Int       @default(0) @map("critical_count")
+  majorCount       Int       @default(0) @map("major_count")
+  minorCount       Int       @default(0) @map("minor_count")
+  infoCount        Int       @default(0) @map("info_count")
   startedAt        DateTime? @map("started_at") @db.Timestamptz(6)
   finishedAt       DateTime? @map("finished_at") @db.Timestamptz(6)
   triggeredBy      String    @default("manual") @map("triggered_by") @db.VarChar(16)
@@ -199,6 +208,7 @@ model Comparison {
   updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator           User?              @relation(fields: [createdBy], references: [id], onDelete: SetNull)
   oldSpec           ApiSpec            @relation("OldSpecComparisons", fields: [projectId, oldSpecId], references: [projectId, id], onDelete: Restrict)
   newSpec           ApiSpec            @relation("NewSpecComparisons", fields: [projectId, newSpecId], references: [projectId, id], onDelete: Restrict)
   changes           Change[]
@@ -221,7 +231,7 @@ model Change {
   isBreaking   Boolean  @map("is_breaking")
   method       String   @db.VarChar(16)
   path         String   @db.VarChar(512)
-  location     String   @db.VarChar(64)
+  location     String   @db.VarChar(512)
   oldValue     Json?    @map("old_value") @db.JsonB
   newValue     Json?    @map("new_value") @db.JsonB
   description  String   @db.VarChar(1000)
@@ -230,6 +240,7 @@ model Change {
   comparison Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
 
   @@index([comparisonId, severity], map: "idx_changes_comparison_severity")
+  @@index([comparisonId, path, method, location, changeType], map: "idx_changes_comparison_sort")
   @@map("changes")
 }
 

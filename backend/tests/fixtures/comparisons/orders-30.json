@@ -1,0 +1,29 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Orders", "version": "1.0.0" },
+  "paths": {
+    "/orders/{id}": {
+      "get": {
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "note": { "type": "string", "nullable": true },
+                    "amount": { "type": "number", "minimum": 0, "exclusiveMinimum": true }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

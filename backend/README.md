@@ -35,6 +35,11 @@ npm run dev
 | `CORS_ORIGINS` | Yes | Comma-separated allowlist of `http://` or `https://` origins (`*` prohibited) |
 | `JWT_ACCESS_SECRET` | Yes | Access token signing secret (≥ 32 characters) |
 | `JWT_REFRESH_SECRET` | Yes | Refresh token signing secret (≥ 32 characters, must differ from `JWT_ACCESS_SECRET`) |
+| `MAX_PROJECTS_PER_USER` | No | Active projects quota per user (default `20`) |
+| `MAX_SPECS_PER_PROJECT` | No | Active specs quota per project (default `50`) |
+| `MAX_COMPARISONS_PER_HOUR` | No | Hourly comparison quota per user (default `30`) |
+| `MAX_ACTIVE_COMPARISONS_PER_USER` | No | Concurrent active comparisons per user (default `3`) |
+| `COMPARISON_TIMEOUT_MS` | No | Hard worker timeout per comparison (default `30000`) |
 | `TRUST_PROXY` | No | Proxy hop count (default `1` for Render) |
 | `LOG_LEVEL` | No | `fatal`, `error`, `warn`, `info`, `debug`, `trace` (default `info`) |
 

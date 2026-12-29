@@ -280,6 +280,46 @@ BEGIN
     RESET ROLE;
 
     RAISE NOTICE 'PASS [20]: Soft-deleted project/spec cannot be un-deleted and is hidden from other users.';
+
+    -- 21. comparison_worker context cannot read sensitive tables and cannot UPDATE non-pending/non-running comparisons
+    RESET ROLE;
+    INSERT INTO public.comparisons (
+        id, project_id, old_spec_id, new_spec_id, status, triggered_by
+    ) VALUES (
+        '66666666-6666-4666-8666-666666666666',
+        v_p1,
+        v_s1_old,
+        v_s1_new,
+        'completed',
+        'manual'
+    );
+
+    SET LOCAL ROLE app_rw;
+    PERFORM set_config('app.current_user_id', '', true);
+    PERFORM set_config('app.auth_context', 'comparison_worker', true);
+
+    SELECT count(*) INTO v_cnt FROM public.users;
+    IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [21a]: comparison_worker saw users (% rows)', v_cnt; END IF;
+
+    SELECT count(*) INTO v_cnt FROM public.sessions;
+    IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [21b]: comparison_worker saw sessions (% rows)', v_cnt; END IF;
+
+    SELECT count(*) INTO v_cnt FROM public.password_reset_tokens;
+    IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [21c]: comparison_worker saw password_reset_tokens (% rows)', v_cnt; END IF;
+
+    SELECT count(*) INTO v_cnt FROM public.github_installations;
+    IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [21d]: comparison_worker saw github_installations (% rows)', v_cnt; END IF;
+
+    UPDATE public.comparisons
+       SET status = 'failed', error_code = 'TAMPERED'
+     WHERE id = '66666666-6666-4666-8666-666666666666';
+    GET DIAGNOSTICS v_cnt = ROW_COUNT;
+    IF v_cnt <> 0 THEN
+        RAISE EXCEPTION 'FAIL [21e]: comparison_worker updated a non-pending (completed) comparison (% rows)', v_cnt;
+    END IF;
+    RESET ROLE;
+
+    RAISE NOTICE 'PASS [21]: comparison_worker context denied sensitive tables and non-pending comparison updates.';
 END
 $$;
 

@@ -1,0 +1,22 @@
+{
+  "changes": [
+    {
+      "changeType": "path_param_renamed",
+      "severity": "info",
+      "isBreaking": false,
+      "method": "ALL",
+      "path": "/orders/{orderId}",
+      "location": "path.param.orderId",
+      "oldValue": "id",
+      "newValue": "orderId",
+      "description": "Path parameter \"id\" was renamed to \"orderId\"."
+    }
+  ],
+  "truncated": false,
+  "breakingCount": 0,
+  "nonBreakingCount": 1,
+  "criticalCount": 0,
+  "majorCount": 0,
+  "minorCount": 0,
+  "infoCount": 1
+}

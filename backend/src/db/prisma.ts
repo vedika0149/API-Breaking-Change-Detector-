@@ -92,6 +92,28 @@ export async function withPublicAuthRlsContext<T>(
   );
 }
 
+/**
+ * Execute comparison background worker DB operations inside a short transaction
+ * with `SET LOCAL app.auth_context = 'comparison_worker'`. Restricted by ESLint
+ * to `src/modules/comparison/worker/` only.
+ */
+export async function withComparisonWorkerContext<T>(
+  fn: (tx: PrismaTx) => Promise<T>,
+  options: TransactionContextOptions = {},
+): Promise<T> {
+  const prisma = getPrisma();
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.auth_context', 'comparison_worker', true)`;
+      return fn(tx);
+    },
+    {
+      timeout: options.timeoutMs ?? 15_000,
+      maxWait: options.maxWaitMs ?? DEFAULT_TX_MAX_WAIT_MS,
+    },
+  );
+}
+
 export async function disconnectPrisma(): Promise<void> {
   if (prismaInstance) {
     await prismaInstance.$disconnect();

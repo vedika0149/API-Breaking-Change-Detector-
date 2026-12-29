@@ -28,13 +28,21 @@ export default tseslint.config(
             },
             {
               name: '../db/prisma',
-              importNames: ['withPublicAuthRlsContext'],
-              message: 'withPublicAuthRlsContext is restricted to src/modules/auth only.',
+              importNames: ['withPublicAuthRlsContext', 'withComparisonWorkerContext'],
+              message:
+                'withPublicAuthRlsContext is restricted to src/modules/auth and withComparisonWorkerContext to src/modules/comparison/worker.',
             },
             {
               name: '../../db/prisma',
-              importNames: ['withPublicAuthRlsContext'],
-              message: 'withPublicAuthRlsContext is restricted to src/modules/auth only.',
+              importNames: ['withPublicAuthRlsContext', 'withComparisonWorkerContext'],
+              message:
+                'withPublicAuthRlsContext is restricted to src/modules/auth and withComparisonWorkerContext to src/modules/comparison/worker.',
+            },
+            {
+              name: '../../../db/prisma',
+              importNames: ['withPublicAuthRlsContext', 'withComparisonWorkerContext'],
+              message:
+                'withPublicAuthRlsContext is restricted to src/modules/auth and withComparisonWorkerContext to src/modules/comparison/worker.',
             },
           ],
         },
@@ -67,6 +75,68 @@ export default tseslint.config(
             {
               name: 'node:child_process',
               message: 'node:child_process is prohibited in backend runtime code.',
+            },
+            {
+              name: '../../db/prisma',
+              importNames: ['withComparisonWorkerContext'],
+              message: 'withComparisonWorkerContext is restricted to src/modules/comparison/worker.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/modules/comparison/worker/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'child_process',
+              message: 'child_process is prohibited in backend runtime code.',
+            },
+            {
+              name: 'node:child_process',
+              message: 'node:child_process is prohibited in backend runtime code.',
+            },
+            {
+              name: '../../../db/prisma',
+              importNames: ['withPublicAuthRlsContext'],
+              message: 'withPublicAuthRlsContext is restricted to src/modules/auth.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/modules/comparison/engine/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'fs', message: 'Engine must be pure: no fs imports.' },
+            { name: 'node:fs', message: 'Engine must be pure: no node:fs imports.' },
+            { name: 'fs/promises', message: 'Engine must be pure: no fs/promises imports.' },
+            { name: 'node:fs/promises', message: 'Engine must be pure: no node:fs/promises imports.' },
+            { name: 'http', message: 'Engine must be pure: no network imports.' },
+            { name: 'node:http', message: 'Engine must be pure: no network imports.' },
+            { name: 'https', message: 'Engine must be pure: no network imports.' },
+            { name: 'node:https', message: 'Engine must be pure: no network imports.' },
+            { name: 'net', message: 'Engine must be pure: no network imports.' },
+            { name: 'node:net', message: 'Engine must be pure: no network imports.' },
+            { name: 'pg', message: 'Engine must be pure: no db imports.' },
+            { name: '@prisma/client', message: 'Engine must be pure: no db imports.' },
+            { name: 'child_process', message: 'Engine must be pure: no child_process.' },
+            { name: 'node:child_process', message: 'Engine must be pure: no child_process.' },
+          ],
+          patterns: [
+            {
+              group: ['**/db/*', '**/repositories/*'],
+              message: 'Engine must be pure: no database or repository imports.',
             },
           ],
         },
